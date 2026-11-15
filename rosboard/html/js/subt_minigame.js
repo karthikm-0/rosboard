@@ -123,7 +123,25 @@
     wrap.appendChild(sub);
     wrap.appendChild(hud);
     wrap.appendChild(grid);
-    wrap.appendChild(doneBtn);
+    var keepBtn = document.createElement("button");
+    keepBtn.textContent = "Keep Practicing";
+    css(keepBtn, {
+      marginTop: "22px", padding: "12px 22px", fontSize: "16px",
+      color: "#dedede", background: "#3f51b5", border: "none",
+      borderRadius: "8px", cursor: "pointer", display: "none",
+    });
+    var actions = document.createElement("div");
+    css(actions, {
+      position: "absolute", right: "24px", bottom: "24px",
+      display: "flex", gap: "12px", alignItems: "center",
+    });
+    // Keep actions below the play area, including when the grid disappears.
+    // A last click aimed at a mole must not become a practice-choice click.
+    keepBtn.style.marginTop = "0";
+    doneBtn.style.marginTop = "0";
+    actions.appendChild(keepBtn);
+    actions.appendChild(doneBtn);
+    wrap.appendChild(actions);
     document.body.appendChild(wrap);
 
     // --- state ---
@@ -133,6 +151,7 @@
     var gameMs = Math.max(0, Number(opts.durationMs || GAME_MS));
     var running = true;
     var spawnTimer = null;
+    var extendedPractice = false;
     var finished = false;
 
     function updateHud() {
@@ -253,14 +272,46 @@
     }
 
     function endGame() {
+      if (opts.practiceChoice && extendedPractice) {
+        running = false;
+        if (spawnTimer) clearTimeout(spawnTimer);
+        holes.forEach(function (h) { clearMole(h, 0); });
+        grid.style.display = "none";
+        doneBtn.style.display = "none";
+        title.textContent = "Practice complete";
+        sub.textContent = "Whack-a-mole practice is over. You will automatically continue now.";
+        setTimeout(finish, 5000);
+        return;
+      }
       if (!opts.allowEarlyEnd) return finish();
       running = false;
       if (spawnTimer) clearTimeout(spawnTimer);
       holes.forEach(function (h) { clearMole(h, 0); });
-      title.textContent = "Round complete";
-      sub.textContent = "Nice work.";
+      title.textContent = opts.practiceChoice ? "Practice complete" : "Round complete";
+      sub.textContent = opts.practiceChoice
+        ? 'Your score from this practice does not count toward the total. Click "Keep Practicing" to practice for another 15 seconds, or "Continue" to continue with the task.'
+        : "Nice work.";
+      if (opts.practiceChoice) {
+        css(sub, { maxWidth: "600px", textAlign: "center", lineHeight: "1.5" });
+        grid.style.display = "none";
+        keepBtn.style.display = "inline-block";
+      }
       doneBtn.style.display = "inline-block";
     }
+
+    keepBtn.addEventListener("click", function () {
+      if (finished || extendedPractice || running) return;
+      extendedPractice = true;
+      keepBtn.style.display = "none";
+      title.textContent = "Keep practicing";
+      sub.textContent = 'Your practice score does not count toward the total. You will continue automatically after 15 seconds, or click "Continue" when ready.';
+      grid.style.display = "grid";
+      gameMs = 15000;
+      startMs = Date.now();
+      running = true;
+      scheduleSpawn();
+      tick();
+    });
 
     doneBtn.addEventListener("click", function () {
       finish();

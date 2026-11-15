@@ -405,7 +405,10 @@
     hideShell();
     return new Promise(function (resolve) {
       if (window.SUBT && typeof window.SUBT.showMinigame === "function") {
-        window.SUBT.showMinigame(resolve, { doneLabel: "End Practice", allowEarlyEnd: true });
+        window.SUBT.showMinigame(resolve, {
+          doneLabel: "Continue", allowEarlyEnd: true,
+          durationMs: 15000, practiceChoice: true,
+        });
       } else {
         showRawPage("<h1>Practice Skipped</h1><p>The whack-a-mole game is not loaded.</p>", "Continue")
           .then(resolve);
