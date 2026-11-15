@@ -40,6 +40,41 @@
 
       var that = this;
       this.cam_r = (window.SUBT.lidarTopdown.height || 30);
+      // Draw readable markers above the point cloud using the same view/projection
+      // matrix. A separate canvas keeps their size constant and avoids occlusion.
+      var markers = document.createElement("canvas");
+      markers.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
+      this.wrapper2[0].appendChild(markers);
+      var markerContext = markers.getContext("2d");
+      function drawMarker(point, color) {
+        if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+        var x = point.x, y = point.y;
+        var z = Number.isFinite(point.z) ? point.z : pose().z;
+        var m = that.mvp;
+        var w = m[3]*x + m[7]*y + m[11]*z + m[15];
+        if (w <= 0) return;
+        var nx = (m[0]*x + m[4]*y + m[8]*z + m[12]) / w;
+        var ny = (m[1]*x + m[5]*y + m[9]*z + m[13]) / w;
+        var nz = (m[2]*x + m[6]*y + m[10]*z + m[14]) / w;
+        if (Math.abs(nx)>1 || Math.abs(ny)>1 || Math.abs(nz)>1) return;
+        var px = (nx+1)*markers.width/2, py = (1-ny)*markers.height/2;
+        markerContext.beginPath();
+        markerContext.arc(px, py, 6, 0, 2*Math.PI);
+        markerContext.fillStyle = color;
+        markerContext.fill();
+        markerContext.lineWidth = 2;
+        markerContext.strokeStyle = "#111";
+        markerContext.stroke();
+      }
+      function drawMarkers() {
+        if (markers.width !== that.gl.canvas.width) markers.width = that.gl.canvas.width;
+        if (markers.height !== that.gl.canvas.height) markers.height = that.gl.canvas.height;
+        markerContext.clearRect(0, 0, markers.width, markers.height);
+        if (window.SUBT.hideLidarMarkers) return;
+        var points = window.SUBT.lidarMarkers || {};
+        drawMarker(window.SUBT.compassTakeover || points.takeover, "#ff5252");
+        drawMarker(window.SUBT.compassGoal || points.goal, "#00ffff");
+      }
 
       // Fixed view: no rotate / pan / zoom.
       this.gl.onmouse = function () {};
@@ -74,6 +109,7 @@
       this.gl.ondraw = function () {
         that.updatePerspective();
         origOndraw();
+        drawMarkers();
       };
 
       this.updatePerspective();
@@ -86,6 +122,19 @@
     //     provides plenty of motion cue.
     var origDraw = Space3DViewer.prototype.draw;
     Space3DViewer.prototype.draw = function (drawObjects) {
+      if (this.topdownFollow && this.drawObjectsGl) {
+        // The stock renderer allocates fresh buffers per cloud. Release the
+        // previous cloud/body-axis buffers instead of accumulating GPU objects
+        // throughout a long practice session. Keep the shared static meshes.
+        var released = new Set();
+        this.drawObjectsGl.forEach(function (object) {
+          var mesh = object.mesh;
+          if (mesh && mesh !== this.gridMesh && mesh !== this.axesMesh && !released.has(mesh)) {
+            mesh.deleteBuffers();
+            released.add(mesh);
+          }
+        }, this);
+      }
       origDraw.call(this, drawObjects);
       if (!this.topdownFollow) return;
 

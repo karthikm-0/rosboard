@@ -96,10 +96,10 @@ window.SUBT = {
     lidarTopic: "/X1/points_preview",
     orientTopic: "/state_estimation", // nav_msgs/msg/Odometry, robot pose in map frame
     height: 30,                       // camera height above robot in metres; wheel still zooms
-    // false (default) = WORLD-fixed orientation (north-up map that only pans to
-    //                   keep the robot centered -- does not spin as it turns).
-    // true            = FPS: robot forward is always screen-up (view rotates).
-    followYaw: false,
+    // Robot forward stays screen-up as the map rotates with heading.
+    followYaw: true,
+    goalTopic: "/key_points/goal",
+    takeoverTopic: "/key_points/takeover",
     // Rotate the world-fixed view to match RViz. 0 = world +y up; 90 = world +x
     // up (RViz/compass x-up convention). Change to -90/180 if it comes out flipped.
     viewRotationDeg: 90,

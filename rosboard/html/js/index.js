@@ -129,6 +129,21 @@ let onSystem = function(system) {
 }
 
 let onMsg = function(msg) {
+  if (window.SUBT && window.SUBT.lidarTopdown) {
+    let cfg = window.SUBT.lidarTopdown;
+    let marker = msg._topic_name === cfg.goalTopic ? "goal"
+      : msg._topic_name === cfg.takeoverTopic ? "takeover" : null;
+    if (marker) {
+      // The preview cloud and key points are in map coordinates. Do not
+      // silently plot points from a different frame without a TF conversion.
+      if (msg.point && msg.header && typeof msg.header.frame_id === "string"
+          && msg.header.frame_id.replace(/^\//, "") === "map") {
+        window.SUBT.lidarMarkers = window.SUBT.lidarMarkers || {};
+        window.SUBT.lidarMarkers[marker] = msg.point;
+      }
+      return;
+    }
+  }
   // SubT: capture robot pose for the lidar top-down camera. This is a read-only
   // use of odometry to orient the *view* only -- the data is never republished
   // or re-framed. Not a visual topic, so consume it here and return.
@@ -172,8 +187,12 @@ let onTopics = function(topics) {
   // each topics tick so it survives a websocket reconnect. This is a plain ROS
   // subscriber -- it never writes/republishes data.
   if (window.SUBT && window.SUBT.lidarTopdown && window.SUBT.lidarTopdown.enabled && currentTransport) {
-    let ot = window.SUBT.lidarTopdown.orientTopic;
-    if (topics[ot]) currentTransport.subscribe({topicName: ot});
+    let cfg = window.SUBT.lidarTopdown;
+    [cfg.orientTopic, cfg.goalTopic, cfg.takeoverTopic].forEach(function (topic) {
+      if (topic && topics[topic]) currentTransport.subscribe({
+        topicName: topic, maxUpdateRate: topic === cfg.orientTopic ? 20 : 2,
+      });
+    });
   }
 
   // SubT lockdown: no topic browser -- stop here so the sidebar isn't built.
