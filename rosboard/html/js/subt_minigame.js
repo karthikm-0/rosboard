@@ -133,6 +133,7 @@
     var gameMs = Math.max(0, Number(opts.durationMs || GAME_MS));
     var running = true;
     var spawnTimer = null;
+    var finished = false;
 
     function updateHud() {
       scoreEl.textContent = "Score: " + (scoreOffset + score);
@@ -185,7 +186,7 @@
 
       // auto-retract if not hit
       setTimeout(function () {
-        if (h.hasMole) { misses += 1; clearMole(h, 0); }
+        if (h.hasMole && h.mole === mole) { misses += 1; clearMole(h, 0); }
       }, upMs);
     }
 
@@ -236,6 +237,8 @@
     }
 
     function finish() {
+      if (finished) return;
+      finished = true;
       running = false;
       if (spawnTimer) clearTimeout(spawnTimer);
       holes.forEach(function (h) { clearMole(h, 0); });
