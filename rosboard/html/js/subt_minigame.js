@@ -62,7 +62,7 @@
     var wrap = document.createElement("div");
     css(wrap, {
       position: "fixed", inset: "0", zIndex: "2147483646",
-      background: "rgba(0,0,0,0.94)", color: "#eee",
+      background: "#000", color: "#dedede",
       display: "flex", flexDirection: "column",
       alignItems: "center", justifyContent: "center",
       fontFamily: "sans-serif", userSelect: "none",
@@ -113,7 +113,7 @@
     doneBtn.textContent = opts.doneLabel || "Continue";
     css(doneBtn, {
       marginTop: "22px", padding: "12px 22px", fontSize: "16px",
-      fontWeight: "bold", color: "#fff", background: "#66bb6a",
+      fontWeight: "bold", color: "#dedede", background: "#66bb6a",
       border: "none", borderRadius: "8px", cursor: "pointer",
       display: opts.allowEarlyEnd ? "inline-block" : "none",
       boxShadow: "0 2px 6px rgba(0,0,0,0.5)",

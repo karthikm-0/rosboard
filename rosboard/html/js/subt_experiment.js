@@ -70,7 +70,7 @@
     btn.id = "subt-next-btn";
     css(btn, {
       position: "fixed", right: "24px", bottom: "24px", zIndex: 999999,
-      padding: "14px 22px", fontSize: "16px", fontWeight: "bold", color: "#fff",
+      padding: "14px 22px", fontSize: "16px", fontWeight: "bold", color: "#dedede",
       background: "#3f51b5", border: "none", borderRadius: "8px", cursor: "pointer",
       boxShadow: "0 2px 6px rgba(0,0,0,0.5)", fontFamily: "sans-serif",
       userSelect: "none"
@@ -92,7 +92,7 @@
     css(trialLbl, {
       position: "fixed", top: "16px", right: "16px", zIndex: 99999,
       padding: "8px 14px", fontSize: "14px", fontWeight: "bold",
-      color: "#fff", background: "rgba(0,0,0,0.6)", borderRadius: "6px",
+      color: "#dedede", background: "rgba(0,0,0,0.6)", borderRadius: "6px",
       fontFamily: "sans-serif", userSelect: "none"
     });
     document.body.appendChild(trialLbl);
@@ -106,7 +106,7 @@
     var overlay = document.createElement("div");
     css(overlay, {
       position: "fixed", inset: "0", zIndex: "999998",
-      background: "rgba(0,0,0,0.92)", color: "#fff",
+      background: "rgba(0,0,0,0.92)", color: "#dedede",
       display: "flex", flexDirection: "column",
       alignItems: "center", justifyContent: "center",
       fontFamily: "sans-serif"
@@ -315,7 +315,7 @@
     var releasePreparedTrial = null;
     function completePage() {
       document.body.innerHTML =
-        '<div style="font:16px sans-serif;color:#eee;background:#111;'
+        '<div style="font:16px sans-serif;color:#dedede;background:#111;'
         + 'position:fixed;inset:0;text-align:center;padding-top:120px">'
         + '<h2>Study complete</h2><p>Thank you for participating.</p>'
         + '<p>You may now close this tab.</p></div>';
@@ -515,7 +515,7 @@
             location.href = j.withdrawal_url;
           else {
             document.body.innerHTML =
-              '<div style="font:16px sans-serif;color:#eee;background:#111;'
+              '<div style="font:16px sans-serif;color:#dedede;background:#111;'
               + 'position:fixed;inset:0;text-align:center;padding-top:120px">'
               + '<h2>You have exited the study</h2>'
               + '<p>If you are using Prolific, please return the assignment.</p>'
