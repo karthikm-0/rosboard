@@ -121,3 +121,119 @@ test('paused camera readiness uses a finite cached JPEG when MJPEG never decoded
   context.window.SUBT.releaseCameraPreview();
   assert.equal(events.at(-1),'open-live-stream');
 });
+test('driving practice prepares under whack-a-mole and releases after reveal', async () => {
+  const flow=fs.readFileSync(path.join(__dirname,'../rosboard/html/js/subt_study_flow.js'),'utf8');
+  const text=flow.slice(flow.indexOf('  function runRobotPractice('),flow.indexOf('  function runConditionTraining('));
+  const events=[];let robotReady,gameDone,options,endPractice;
+  const ready=new Promise(resolve=>{robotReady=resolve;});
+  const window={SUBT:{experimentController:{
+    prepareCondition(){},startTrial(opts,done){assert.equal(opts.deferStart,true);assert.equal(opts.noOverlay,true);assert.equal(opts.isPractice,true);events.push('prepared');done();return true;},
+    resumeTrial(){events.push('release');return Promise.resolve();},
+    stopTrial(done){events.push('stop');done();},showOverlay(){assert.fail('unexpected preparation failure');}},
+    showMinigame(done,opts){events.push('game');gameDone=done;options=opts;}}};
+  const context={window,Promise,document:{createElement:()=>({style:{},addEventListener(){},remove(){}}),body:{appendChild(){}}},hideShell(){},hideExperimentOverlay(){},setViewerActive(){},
+    waitForRobotReady:opts=>{assert.equal(opts.silent,true);return ready;},activateViewer:()=>Promise.resolve(),
+    trialWhackamoleOptions:()=>({}),requestAnimationFrame:cb=>{events.push('paint');queueMicrotask(cb);},
+    waitForTrialButton:()=>new Promise(resolve=>{endPractice=resolve;})};
+  vm.runInNewContext(text,context);
+  const finished=context.runRobotPractice({condition:'D'},[]);
+  assert.deepEqual(events,['game'],'game starts without waiting for readiness');
+  robotReady();await options.waitFor;
+  assert.deepEqual(events,['game','prepared'],'prepared practice remains paused');
+  gameDone();await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(events,['game','prepared','paint','paint','release']);
+  endPractice();await finished;assert.equal(events.at(-1),'stop');
+});
+
+test('practice reset is rejected outside practice and prepares before resuming', async () => {
+  const h=await setup('D');
+  await assert.rejects(h.ctrl.resetPractice(),/only during driving practice/);
+  await new Promise((resolve,reject)=>h.ctrl.startTrial({condition:'D',isPractice:true,deferStart:true,onError:reject},resolve));
+  await h.ctrl.resumeTrial();
+  const before=h.services.length;
+  await h.ctrl.resetPractice();
+  assert.deepEqual(h.services.slice(before),['/experiment/reset_practice','/experiment/resume']);
+  assert.equal(h.ctrl.trialIsPractice(),true);
+  assert.equal(h.ctrl.currentTrial(),0);
+  h.ctrl.stopTrial();
+});
+test('first joystick practice skips whack-a-mole', async () => {
+  const flow=fs.readFileSync(path.join(__dirname,'../rosboard/html/js/subt_study_flow.js'),'utf8');
+  const text=flow.slice(flow.indexOf('  function runRobotPractice('),flow.indexOf('  function runConditionTraining('));
+  let released=false;
+  const window={SUBT:{experimentController:{prepareCondition(){},showOverlay(){},
+    startTrial(opts,done){assert.equal(opts.noOverlay,false);done();return true;},
+    resumeTrial(){released=true;return Promise.resolve();},stopTrial(done){done();}},
+    showMinigame(){assert.fail('No minigame before first driving practice');}}};
+  const context={window,Promise,document:{createElement:()=>({style:{},addEventListener(){},remove(){}}),body:{appendChild(){}}},
+    hideShell(){},hideExperimentOverlay(){},setViewerActive(){},activateViewer:()=>Promise.resolve(),
+    waitForRobotReady:()=>Promise.resolve(),requestAnimationFrame:cb=>queueMicrotask(cb),
+    waitForTrialButton:()=>Promise.resolve()};
+  vm.runInNewContext(text,context);
+  await context.runRobotPractice({condition:'D',minigameBefore:false},[]);
+  assert.equal(released,true);
+  for (const name of ['operator_readiness_pilot', 'operator_readiness_3_cond_pilot']) {
+    const config=JSON.parse(fs.readFileSync(path.join(__dirname,'../rosboard/html/study_flows',name+'.json'),'utf8'));
+    assert.equal(config.conditionTraining.D[0].minigameBefore,false,name);
+  }
+});
+test('scenario practice ends on an outcome and repeats from whack-a-mole without advancing', async () => {
+ const flow=fs.readFileSync(path.join(__dirname,'../rosboard/html/js/subt_study_flow.js'),'utf8');
+ const text=flow.slice(flow.indexOf('  function runRobotPractice('),flow.indexOf('  function runConditionTraining('));
+ const events=[];let choices=0,outcomes=0;
+ const window={SUBT:{experimentController:{prepareCondition(){},
+  startTrial(opts,done){assert.equal(opts.isPractice,true);events.push('prepare');done();return true;},
+  resumeTrial(){events.push('resume');return Promise.resolve();},
+  holdPractice(){events.push('hold');return Promise.resolve();},
+  repeatPractice(){events.push('repeat');},stopTrial(done){events.push('advance');done();},
+  showOverlay(){assert.fail('unexpected error');}},
+  showMinigame(done,opts){events.push('whackamole');opts.waitFor.then(done);}}};
+ const context={window,Promise,Date,hideShell(){},hideExperimentOverlay(){},setViewerActive(){},
+  waitForRobotReady:()=>Promise.resolve(),activateViewer:()=>Promise.resolve(),trialWhackamoleOptions:()=>({}),
+  requestAnimationFrame:cb=>queueMicrotask(cb),
+  waitForDriveOutcome:()=>Promise.resolve({outcome:outcomes++===0?'goal_reached':'timed_out'}),
+  showDriveOutcome:result=>{events.push(result.outcome);return Promise.resolve();},
+  choosePracticeRepeat:()=>Promise.resolve(choices++===0),
+  document:{createElement(){assert.fail('Scenario practice must not create reset/end buttons');}},
+  waitForTrialButton(){assert.fail('Scenario practice must end on goal or timeout');}};
+ vm.runInNewContext(text,context);
+ await context.runRobotPractice({condition:'D',endOnOutcome:true},[]);
+ assert.equal(events.filter(e=>e==='whackamole').length,2);
+ assert.equal(events.filter(e=>e==='advance').length,1);
+ assert.ok(events.indexOf('repeat')<events.lastIndexOf('whackamole'));
+ assert.ok(events.includes('goal_reached')&&events.includes('timed_out'));
+ for(const name of ['operator_readiness_pilot','operator_readiness_3_cond_pilot']){
+  const config=JSON.parse(fs.readFileSync(path.join(__dirname,'../rosboard/html/study_flows',name+'.json'),'utf8'));
+  assert.equal(config.conditionTraining.D.find(p=>p.title==='Scenario Practice').endOnOutcome,true);
+ }
+});
+test('replay practice covers silent preparation and resumes only after minigame reveal', async () => {
+ const flow=fs.readFileSync(path.join(__dirname,'../rosboard/html/js/subt_study_flow.js'),'utf8');
+ const text=flow.slice(flow.indexOf('  function runVideoPractice('),flow.indexOf('  function choosePracticeRepeat('));
+ let readyRobot,gameDone,options;const events=[];
+ const readiness=new Promise(resolve=>{readyRobot=resolve;});
+ const context={Promise,window:{SUBT:{getSelectedSegment:()=> 'config_1',
+  experimentController:{showOverlay(){assert.fail('no preparation overlay');}},
+  showMinigame(done,opts){events.push('game');gameDone=done;options=opts;},
+  waitForCameraReady:()=>Promise.resolve(),releaseCameraPreview(){}}},
+  hideShell(){},hideExperimentOverlay(){},activateViewer:()=>Promise.resolve(),setViewerActive(){},
+  waitForRobotReady:opts=>{assert.equal(opts.silent,true);return readiness;},
+  trialWhackamoleOptions:()=>({}),requestAnimationFrame:cb=>{events.push('paint');queueMicrotask(cb);},
+  waitForTrialButton:()=>Promise.resolve(),
+  fetch:async(url,opts)=>{const body=JSON.parse(opts.body);if(url.endsWith('/play'))assert.equal(body.paused,true);events.push(url);return {json:async()=>({ok:true})};}};
+ vm.runInNewContext(text,context);
+ const finished=context.runVideoPractice({condition:'R'});
+ assert.deepEqual(events,['game']);readyRobot();await options.waitFor;
+ assert.equal(events.includes('/segments/resume'),false);
+ gameDone();await finished;
+ assert.ok(events.indexOf('/segments/resume')>events.lastIndexOf('paint'));
+});
+test('ending joystick practice waits for the stop acknowledgment before advancing',async()=>{
+ const h=await setup('D');
+ await new Promise((resolve,reject)=>h.ctrl.startTrial({condition:'D',isPractice:true,deferStart:true,onError:reject},resolve));
+ await h.ctrl.resumeTrial();let advanced=false;
+ h.ctrl.stopTrial(()=>{advanced=true;});
+ assert.equal(advanced,false);
+ assert.ok(h.services.includes('/experiment/stop'));
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(advanced,true);
+});

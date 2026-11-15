@@ -631,68 +631,164 @@
   // live drive. The flow, its buttons and its ordering are unchanged; only the
   // medium differs, so a participant never sees a sim in a video session.
   function runVideoPractice(step) {
-    return new Promise(function (resolve) {
-      hideExperimentOverlay();
-      hideShell();
-      activateViewer().then(function () {
-        hideExperimentOverlay();
-        var name = (step.videoSegment
-          || (window.SUBT.getSelectedSegment && window.SUBT.getSelectedSegment()));
-        var started = name && step.condition === 'W' && window.SUBT.startDrawSegment
-          ? window.SUBT.startDrawSegment(name)
-          : name ? fetch("/segments/play", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ name: name }),
-            }).catch(function () {})
-          : Promise.resolve();
-
-        started.then(function () {
-          waitForTrialButton(step.stopLabel || "End Practice", step.condition === "W").then(function () {
-            fetch("/segments/stop", { method: "POST" })
-              .catch(function () {})
-              .then(function () {
-                setViewerActive(false);
-                resolve();
-              });
-          });
-        });
+    window.SUBT.hideLidarMarkers = false;
+    hideExperimentOverlay();
+    hideShell();
+    function replay(action, body) {
+      return fetch("/segments/" + action, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body || {}),
+      }).then(function (r) { return r.json(); }).then(function (result) {
+        if (!result.ok) throw new Error(result.message || "Replay preparation failed");
+        return result;
       });
+    }
+    var prepared = waitForRobotReady({ silent: true, condition: step.condition })
+      .then(activateViewer).then(function () {
+        var name = step.videoSegment
+          || (window.SUBT.getSelectedSegment && window.SUBT.getSelectedSegment());
+        if (!name) throw new Error("No practice recording is available");
+        var opened = step.condition === 'W' && window.SUBT.startDrawSegment
+          ? window.SUBT.startDrawSegment(name, { paused: true })
+          : replay("play", { name: name, paused: true });
+        return Promise.resolve(opened).then(function () { return replay("seek", { offset: 0 }); });
+      }).then(function () {
+        window.SUBT.trialPrepared = true;
+        return window.SUBT.waitForCameraReady ? window.SUBT.waitForCameraReady() : Promise.resolve();
+      });
+    var setupError;
+    var ready = prepared.catch(function (error) { setupError = error; });
+    var covered = new Promise(function (resolve) {
+      if (window.SUBT.showMinigame) {
+        var opts = trialWhackamoleOptions("practice-" + step.condition);
+        opts.waitFor = ready;
+        window.SUBT.showMinigame(resolve, opts);
+      } else ready.then(resolve);
+    });
+    return covered.then(function () { return ready; }).then(function () {
+      if (setupError) throw setupError;
+      return new Promise(function (resolve) {
+        requestAnimationFrame(function () { requestAnimationFrame(resolve); });
+      });
+    }).then(function () { return replay("resume"); }).then(function () {
+      window.SUBT.trialPrepared = false;
+      if (window.SUBT.releaseCameraPreview) window.SUBT.releaseCameraPreview();
+      return waitForTrialButton(step.stopLabel || "End Practice", step.condition === "W");
+    }).then(function () { return replay("stop"); }).then(function () {
+      setViewerActive(false);
+    }).catch(function (error) {
+      window.SUBT.experimentController.showOverlay("Practice could not start", error.message);
+      return new Promise(function () {});
+    });
+  }
+
+  function choosePracticeRepeat() {
+    setViewerActive(false);
+    hideExperimentOverlay();
+    renderHtml('<section class="subt-flow-page"><h1>Scenario Practice Complete</h1>'
+      + '<p>You can repeat the practice, starting with whack-a-mole, or continue to the real trials.</p></section>');
+    return new Promise(function (resolve) {
+      var actions = document.createElement("div");
+      actions.className = "subt-flow-actions";
+      [["Repeat Practice", true], ["Continue to Trials", false]].forEach(function (choice) {
+        var button = document.createElement("button");
+        button.type = "button";
+        button.textContent = choice[0];
+        button.addEventListener("click", function () {
+          actions.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
+          resolve(choice[1]);
+        });
+        actions.appendChild(button);
+      });
+      panel().appendChild(actions);
     });
   }
 
   function runRobotPractice(step, order) {
     var condition = step.condition || getCondition(order, step.conditionSlot);
+    window.SUBT.hideLidarMarkers = condition === "D" && !step.endOnOutcome;
     if (window.SUBT && window.SUBT.experimentController &&
         typeof window.SUBT.experimentController.prepareCondition === "function") {
       window.SUBT.experimentController.prepareCondition(condition);
     }
     if (condition !== "D") {
-      return waitForRobotReady({ condition: condition }).then(function () {
-        return runVideoPractice(step);
-      });
+      return runVideoPractice(Object.assign({}, step, { condition: condition }));
     }
-    return waitForRobotReady({ condition: condition }).then(function () { return new Promise(function (resolve) {
-      hideExperimentOverlay();
-      hideShell();
-      activateViewer().then(function () {
-        hideExperimentOverlay();
-        window.SUBT.experimentController.startTrial({
-          condition: condition,
-          isPractice: true,
-          label: step.title || "Practice",
-          goal: step.goal,
-          takeover: step.takeover,
-        }, function () {
-          waitForTrialButton(step.stopLabel || "End Practice").then(function () {
-            window.SUBT.experimentController.stopTrial(function () {
-              setViewerActive(false);
-              resolve();
-            });
-          });
+    // The first joystick practice goes directly from instructions to the
+    // console. Later practice can cover preparation with whack-a-mole.
+    var withMinigame = step.minigameBefore !== false;
+    hideShell();
+    if (!withMinigame) window.SUBT.experimentController.showOverlay("Preparing driving practice...");
+    var prepared = waitForRobotReady({ silent: withMinigame, condition: condition })
+      .then(activateViewer).then(function () {
+        if (withMinigame) hideExperimentOverlay();
+        return new Promise(function (resolve, reject) {
+          var started = window.SUBT.experimentController.startTrial({
+            condition: condition, isPractice: true,
+            label: step.title || "Practice", goal: step.goal, takeover: step.takeover,
+            noOverlay: withMinigame, deferStart: true, onError: reject,
+            hideLidarMarkers: !step.endOnOutcome,
+          }, resolve);
+          if (!started) reject(new Error("Practice controller is not ready"));
         });
       });
-    }); });
+    // Handle failures immediately even while the game is still on screen.
+    var setupError;
+    var ready = prepared.catch(function (error) { setupError = error; });
+    var covered = new Promise(function (resolve) {
+      if (withMinigame && window.SUBT && typeof window.SUBT.showMinigame === "function") {
+        var opts = trialWhackamoleOptions("practice-" + (step.title || condition));
+        opts.waitFor = ready;
+        window.SUBT.showMinigame(resolve, opts);
+      } else ready.then(resolve);
+    });
+    return covered.then(function () { return ready; }).then(function () {
+      if (setupError) throw setupError;
+      return new Promise(function (resolve) {
+        requestAnimationFrame(function () { requestAnimationFrame(resolve); });
+      });
+    }).then(function () {
+      return window.SUBT.experimentController.resumeTrial();
+    }).then(function () {
+      if (step.endOnOutcome) {
+        return waitForDriveOutcome(Date.now()).then(function (result) {
+          var held = window.SUBT.experimentController.holdPractice();
+          return Promise.all([held, showDriveOutcome(result)])
+            .then(choosePracticeRepeat);
+        });
+      }
+      var reset = document.createElement("button");
+      reset.className = "subt-flow-button";
+      reset.type = "button";
+      reset.textContent = "Reset Robot";
+      reset.style.cssText = "position:fixed;left:24px;bottom:24px;z-index:999999";
+      reset.addEventListener("click", function () {
+        if (reset.disabled) return;
+        reset.disabled = true;
+        window.SUBT.experimentController.resetPractice().then(function () {
+          reset.disabled = false;
+        }).catch(function () {}); // Controller displays the reset failure.
+      });
+      document.body.appendChild(reset);
+      return waitForTrialButton(step.stopLabel || "End Practice").then(function () {
+        reset.remove();
+      });
+    }).then(function (repeat) {
+      if (repeat === true) {
+        window.SUBT.experimentController.repeatPractice();
+        return runRobotPractice(step, order);
+      }
+      return new Promise(function (resolve) {
+        window.SUBT.experimentController.stopTrial(function () {
+          setViewerActive(false);
+          resolve();
+        });
+      });
+    }).catch(function (error) {
+      window.SUBT.experimentController.showOverlay("Practice could not start", error.message);
+      // Keep the study on this step rather than advancing after a failed setup.
+      return new Promise(function () {});
+    });
   }
 
   function runConditionTraining(flow, step, order) {
@@ -715,6 +811,8 @@
           stopLabel: plan.stopLabel,
           goal: plan.goal,
           takeover: plan.takeover,
+          minigameBefore: plan.minigameBefore,
+          endOnOutcome: plan.endOnOutcome,
         }, order);
       });
     }, Promise.resolve());

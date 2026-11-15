@@ -105,7 +105,7 @@
 
     var overlay = document.createElement("div");
     css(overlay, {
-      position: "fixed", inset: "0", zIndex: "999998",
+      position: "fixed", inset: "0", zIndex: "2147483647",
       background: "rgba(0,0,0,0.92)", color: "#dedede",
       display: "flex", flexDirection: "column",
       alignItems: "center", justifyContent: "center",
@@ -400,6 +400,7 @@
         if (!isPractice) currentTrial += 1;
         trialActive = true;
         trialIsPractice = isPractice;
+        window.SUBT.hideLidarMarkers = !!opts.hideLidarMarkers;
         trialStartSimSec = null;
         trialElapsedSimSec = 0;
         var metadata;
@@ -473,12 +474,52 @@
         releasePreparedTrial = null;
         return release();
       },
+      resetPractice: function () {
+        if (!trialActive || !trialIsPractice || window.SUBT.isReplay) {
+          return Promise.reject(new Error("Reset is available only during driving practice"));
+        }
+        showOverlay("Resetting robot...", "Please wait while the robot is reset to its starting position.");
+        window.SUBT.trialPrepared = true;
+        if (window.SUBT.setJoystickManual) window.SUBT.setJoystickManual(false);
+        return handoffService("reset_practice").then(function () {
+          return window.SUBT.waitForCameraReady ? window.SUBT.waitForCameraReady() : Promise.resolve();
+        }).then(function () {
+          return handoffService("resume");
+        }).then(function () {
+          window.SUBT.trialPrepared = false;
+          if (window.SUBT.releaseCameraPreview) window.SUBT.releaseCameraPreview();
+          trialStartSimSec = simTimeSec;
+          trialElapsedSimSec = 0;
+          hideOverlay();
+        }).catch(function (error) {
+          showOverlay("Robot reset failed", error.message);
+          throw error;
+        });
+      },
+      holdPractice: function () {
+        if (!trialActive || !trialIsPractice || window.SUBT.isReplay) {
+          return Promise.reject(new Error("Only driving practice can be held"));
+        }
+        if (window.SUBT.setJoystickManual) window.SUBT.setJoystickManual(false);
+        this.setJoystickVisible(false);
+        return handoffService("hold_practice");
+      },
+      repeatPractice: function () {
+        // Backend remains held on this same practice entry. The next prepare
+        // request respawns it; do not send the normal advance pulse here.
+        if (!trialActive || !trialIsPractice) throw new Error("No practice to repeat");
+        trialActive = false;
+        trialIsPractice = false;
+        releasePreparedTrial = null;
+      },
       stopTrial: function (done) {
         if (!trialActive) { if (done) done(); return false; }
         releasePreparedTrial = null;
         window.SUBT.trialPrepared = false;
-        if (window.SUBT.isReplay) replayRequest("stop").catch(function () {});
-        else pulse();
+        var stopped;
+        if (window.SUBT.isReplay) stopped = replayRequest("stop");
+        else if (!window.SUBT_ENV || window.SUBT_ENV.mode === 'browser') stopped = handoffService("stop");
+        else { pulse(); stopped = Promise.resolve(); }
         var wasPractice = trialIsPractice;
         trialActive = false;
         trialIsPractice = false;
@@ -490,8 +531,12 @@
             elapsed_sim_sec: trialElapsedSimSec,
           });
         }
-        if (wasPractice) expectNextSim();
-        if (done) done();
+        stopped.then(function () {
+          // Do not prepare the next practice until the runner acknowledges
+          // stopping this one. Topic pulses and service requests can reorder.
+          if (wasPractice) expectNextSim();
+          if (done) done();
+        }).catch(function (error) { showOverlay("Trial could not stop", error.message); });
         return true;
       },
       simTimeSec: function () { return simTimeSec; },

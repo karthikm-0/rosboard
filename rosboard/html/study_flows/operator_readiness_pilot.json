@@ -9,6 +9,7 @@
     "D": [
       {
         "title": "Driving Practice",
+        "minigameBefore": false,
         "stopLabel": "End Driving Practice",
         "goal": { "x": 0.0, "y": 0.0 },
         "takeover": { "x": 0.0, "y": 0.0 }
@@ -19,6 +20,7 @@
       },
       {
         "title": "Scenario Practice",
+        "endOnOutcome": true,
         "stopLabel": "End Scenario Practice",
         "goal": { "x": 3.54, "y": 3.54 },
         "takeover": { "x": 0.0, "y": 0.0 }
