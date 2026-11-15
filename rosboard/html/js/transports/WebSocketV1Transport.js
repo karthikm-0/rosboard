@@ -7,6 +7,7 @@ class WebSocketV1Transport {
       this.onTopics = onTopics ? onTopics.bind(this) : null;
       this.onSystem = onSystem ? onSystem.bind(this) : null;
       this.ws = null;
+      this.requestedSubscriptions = new Map();
     }
   
     connect() {
@@ -18,6 +19,7 @@ class WebSocketV1Transport {
       this.ws = new WebSocket(abspath);
   
       this.ws.onopen = function(){
+        that.requestedSubscriptions.clear();
         console.log("connected");
         if(that.onOpen) that.onOpen(that);
       }
@@ -58,10 +60,15 @@ class WebSocketV1Transport {
     }
   
     subscribe({topicName, maxUpdateRate = 60.0}) {
+      // Topic announcements can recur after the server handles a subscription.
+      // Sending the same subscription again creates an announcement feedback loop.
+      if (this.requestedSubscriptions.get(topicName) === maxUpdateRate) return;
       this.ws.send(JSON.stringify([WebSocketV1Transport.MSG_SUB, {topicName: topicName, maxUpdateRate: maxUpdateRate}]));
+      this.requestedSubscriptions.set(topicName, maxUpdateRate);
     }
 
     unsubscribe({topicName}) {
+      this.requestedSubscriptions.delete(topicName);
       this.ws.send(JSON.stringify([WebSocketV1Transport.MSG_UNSUB, {topicName: topicName}]));
     }
   }

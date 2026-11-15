@@ -87,6 +87,10 @@ let onOpen = function() {
   // SubT lockdown: ignore stored/URL subscriptions. The whitelist is subscribed
   // from onTopics instead (so the grid is ready and the type matches the server).
   if (window.SUBT && window.SUBT.lockdown) {
+    // The cards survive a socket reconnect; their server subscriptions do not.
+    for (let topicName in subscriptions) {
+      initSubscribe({topicName: topicName, topicType: subscriptions[topicName].topicType});
+    }
     return;
   }
 
@@ -270,7 +274,8 @@ function initSubscribe({topicName, topicType}) {
       topicType: topicType,
     }
   }  
-  currentTransport.subscribe({topicName: topicName});
+  currentTransport.subscribe({topicName: topicName,
+    maxUpdateRate: (window.SUBT && window.SUBT.viewerMaxUpdateRateHz) || 30});
   if(!subscriptions[topicName].viewer) {
     let card = newCard();
     let viewer = Viewer.getDefaultViewerForType(topicType);
